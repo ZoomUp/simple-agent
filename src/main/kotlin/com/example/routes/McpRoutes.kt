@@ -9,25 +9,34 @@ import kotlinx.serialization.json.JsonElement
 import java.nio.file.Paths
 
 fun Route.mcpRoutes() {
-    get("/mcp/tools") {
-        val projectRoot = Paths.get(".").toAbsolutePath().normalize().toString()
 
+    // server-everything (echo/add/printEnv и т.д.)
+    get("/mcp/everything/tools") {
         McpClient(
             command = "npx",
-            args = listOf(
-                "-y",
-                "@modelcontextprotocol/server-filesystem",
-                projectRoot              // ← просто путь, позиционно
-            ),
-            startTimeoutMs = 15_000,
-            callTimeoutMs = 10_000
+            args = listOf("-y", "@modelcontextprotocol/server-everything")
+            // roots по умолчанию = текущая папка; можно задать явно через параметр roots=
         ).use { client ->
-            val result = client.listTools()
+            val tools: JsonElement = client.listTools()
             call.respondText(
-                Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), result),
+                Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), tools),
+                contentType = io.ktor.http.ContentType.Application.Json
+            )
+        }
+    }
+
+    // filesystem-сервер (корень — ваш проект)
+    get("/mcp/fs/tools") {
+        val projectRoot = Paths.get(".").toAbsolutePath().normalize().toString()
+        McpClient(
+            command = "npx",
+            args = listOf("-y", "@modelcontextprotocol/server-filesystem", projectRoot)
+        ).use { client ->
+            val tools: JsonElement = client.listTools()
+            call.respondText(
+                Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), tools),
                 contentType = io.ktor.http.ContentType.Application.Json
             )
         }
     }
 }
-
