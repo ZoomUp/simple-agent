@@ -3,6 +3,7 @@ package com.example
 import com.example.agent.OpenAiClient
 import com.example.routes.chatRoutes
 import com.example.routes.mcpRoutes
+import com.example.routes.mcpChatRoutes
 import io.ktor.client.*
 import io.ktor.client.engine.apache.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -33,13 +34,32 @@ fun Application.module() {
         ?: throw IllegalStateException("OPENAI_API_KEY environment variable is not set")
     val model = System.getenv("OPENAI_MODEL") ?: "gpt-4.1"
 
-    val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     val httpClient = HttpClient(Apache) {
         install(ContentNegotiation) { json(json) }
+
+        // ВАЖНО: таймауты
+        engine {
+            // таймаут установки TCP-соединения
+            connectTimeout = 15_000
+            // таймаут ожидания сокета (чтение ответа)
+            socketTimeout = 60_000
+            // таймаут ожидания коннекта из пула
+            connectionRequestTimeout = 15_000
+            // немного подключений в пуле
+            customizeClient {
+                setMaxConnTotal(100)
+                setMaxConnPerRoute(20)
+            }
+        }
+
+        install(io.ktor.client.plugins.HttpTimeout) {
+            // общий таймаут на запрос (перекрывает часть внутренних)
+            requestTimeoutMillis = 60_000
+            connectTimeoutMillis = 15_000
+            socketTimeoutMillis = 60_000
+        }
     }
 
     environment.monitor.subscribe(ApplicationStopped) { httpClient.close() }
@@ -50,11 +70,10 @@ fun Application.module() {
     install(CallLogging)
 
     routing {
-        // раздаём все файлы из resources/static по корню
         staticResources("/", "static")
-        // твой API
         chatRoutes(openAiClient)
-        mcpRoutes()
+        mcpRoutes()            // твои диагностические маршруты (можно оставить)
+        mcpChatRoutes(openAiClient) // новый чат-маршрут «через MCP»
     }
 
     logger.info("Agent module initialized with model {}", model)

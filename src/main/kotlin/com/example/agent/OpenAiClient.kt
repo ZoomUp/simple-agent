@@ -27,22 +27,50 @@ class OpenAiClient(
     private val logger = LoggerFactory.getLogger(OpenAiClient::class.java)
 
     suspend fun generateReply(messages: List<ResponseMessage>): String {
-        val requestBody = FirstResponseRequest(
-            model = model,
-            input = messages
-        )
+        val requestBody = FirstResponseRequest(model = model, input = messages)
 
         logger.info("Sending chat request to OpenAI with {} messages", messages.size)
 
         val responseText = httpClient.post(RESPONSES_URL) {
             contentType(ContentType.Application.Json)
-            headers {
-                append(HttpHeaders.Authorization, "Bearer $apiKey")
-            }
+            headers { append(HttpHeaders.Authorization, "Bearer $apiKey") }
             setBody(requestBody)
         }.bodyAsText()
 
         logger.debug("Chat response raw payload: {}", responseText)
+        return parseResponse(responseText)
+    }
+
+    /** Чат с подключённым MCP-сервером (инструмент вызывается «через чат»). */
+    suspend fun generateReplyViaMcp(
+        messages: List<ResponseMessage>,
+        mcpServerUrl: String,
+        mcpLabel: String = "tasks",
+        allowedTools: List<String> = listOf("tasks.count_open")
+    ): String {
+        val requestBody = FirstResponseRequest(
+            model = model,
+            input = messages,
+            tools = listOf(
+                McpTool(
+                    server_label = mcpLabel,
+                    server_url = mcpServerUrl,          // https://164.90.210.68.sslip.io/mcp
+                    allowed_tools = allowedTools,        // ["tasks.count_open"] ок, можно и null
+                    require_approval = "never",
+                    headers = null                       // ← ВАЖНО: убрать кастомные заголовки
+                )
+            )
+        )
+
+        logger.info("Sending chat+MCP request to OpenAI with {} messages via {}", messages.size, mcpServerUrl)
+
+        val responseText = httpClient.post(RESPONSES_URL) {
+            contentType(ContentType.Application.Json)
+            headers { append(HttpHeaders.Authorization, "Bearer $apiKey") }
+            setBody(requestBody)
+        }.bodyAsText()
+
+        logger.debug("Chat+MCP raw payload: {}", responseText)
         return parseResponse(responseText)
     }
 
@@ -52,27 +80,15 @@ class OpenAiClient(
         val output = root["output"]?.jsonArray ?: JsonArray(emptyList())
 
         val texts = mutableListOf<String>()
-        for (element in output) {
-            collectTextFromOutput(element, texts)
-        }
-
-        if (texts.isEmpty()) {
-            root["output_text"]?.jsonPrimitive?.contentOrNull()?.let { texts.add(it) }
-        }
+        for (element in output) collectTextFromOutput(element, texts)
+        if (texts.isEmpty()) root["output_text"]?.jsonPrimitive?.contentOrNull()?.let { texts.add(it) }
 
         val messageText = texts.joinToString("\n").trim()
-        logger.info(
-            "Parsed response {} with text length {}",
-            responseId,
-            messageText.length
-        )
+        logger.info("Parsed response {} with text length {}", responseId, messageText.length)
         return messageText
     }
 
-    private fun collectTextFromOutput(
-        element: JsonElement,
-        texts: MutableList<String>
-    ) {
+    private fun collectTextFromOutput(element: JsonElement, texts: MutableList<String>) {
         val obj = element.jsonObject
         val type = obj["type"]?.jsonPrimitive?.content ?: ""
         when (type) {
@@ -87,14 +103,12 @@ class OpenAiClient(
                 }
             }
             else -> {
-                val contentArray = obj["content"]?.jsonArray
-                if (contentArray != null) {
-                    for (contentElement in contentArray) {
-                        val contentObj = contentElement.jsonObject
-                        val contentType = contentObj["type"]?.jsonPrimitive?.content ?: ""
-                        if (contentType == "output_text" || contentType == "text") {
-                            contentObj["text"]?.jsonPrimitive?.contentOrNull()?.let { texts.add(it) }
-                        }
+                val contentArray = obj["content"]?.jsonArray ?: return
+                for (contentElement in contentArray) {
+                    val contentObj = contentElement.jsonObject
+                    val contentType = contentObj["type"]?.jsonPrimitive?.content ?: ""
+                    if (contentType == "output_text" || contentType == "text") {
+                        contentObj["text"]?.jsonPrimitive?.contentOrNull()?.let { texts.add(it) }
                     }
                 }
             }
@@ -103,12 +117,6 @@ class OpenAiClient(
 }
 
 private fun JsonPrimitive?.contentOrNull(): String? = this?.let { primitive ->
-    if (
-        primitive.isString ||
-        primitive.booleanOrNull != null ||
-        primitive.longOrNull != null ||
-        primitive.doubleOrNull != null
-    ) {
-        primitive.content
-    } else null
+    if (primitive.isString || primitive.booleanOrNull != null || primitive.longOrNull != null || primitive.doubleOrNull != null)
+        primitive.content else null
 }

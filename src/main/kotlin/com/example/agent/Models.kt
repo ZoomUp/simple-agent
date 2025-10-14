@@ -15,9 +15,20 @@ data class ResponseMessage(
 )
 
 @Serializable
+data class McpTool(
+    val type: String = "mcp",
+    val server_label: String,
+    val server_url: String,
+    val allowed_tools: List<String>? = null,
+    val require_approval: String? = "never",
+    val headers: Map<String, String>? = null
+)
+
+@Serializable
 data class FirstResponseRequest(
     val model: String,
-    val input: List<ResponseMessage>
+    val input: List<ResponseMessage>,
+    val tools: List<McpTool>? = null
 )
 
 @Serializable
