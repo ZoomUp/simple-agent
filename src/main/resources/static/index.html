@@ -2,98 +2,61 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>🔥 День 11 — Чат + Напоминания (MCP)</title>
+  <title>🔥 День 12 — Комментарии MCP-пайплайн</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     :root { --bd:#e5e7eb; --fg:#111827; --mut:#6b7280; --bg:#ffffff; --acc:#0b6; }
     * { box-sizing: border-box; }
-    body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-    .wrap { max-width: 960px; margin: 40px auto; padding: 0 16px; }
+    body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .wrap { max-width: 760px; margin: 40px auto; padding: 0 16px; }
     h1 { margin: 0 0 8px; font-size: 22px; }
     .hint { color: var(--mut); margin: 0 0 16px; }
-    section { border:1px solid var(--bd); border-radius:12px; padding:14px; margin:16px 0; background:#fff; }
-    h2 { margin:0 0 8px; font-size:18px; }
-    .row { display:flex; gap:12px; align-items:center; margin:10px 0 6px; color:var(--mut); font-size:14px; }
-    #log { border:1px solid var(--bd); border-radius:10px; padding:12px; min-height:200px; max-height:50vh; overflow-y:auto; background:#fff; }
-    .msg { display:flex; gap:8px; margin:8px 0; align-items:flex-start; }
-    .msg .tag { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--bd); color:var(--mut); }
-    .msg .bubble { padding:10px 12px; border:1px solid var(--bd); border-radius:12px; white-space:pre-wrap; }
-    .me .bubble { border-color:#d1fae5; background:#ecfdf5; }
-    .bot .bubble { border-color:#e5e7eb; background:#f9fafb; }
-    form { display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap: wrap; }
-    input[type=text], input[type=datetime-local] { padding:10px; border:1px solid var(--bd); border-radius:10px; }
-    input[type=text] { flex:1 1 300px; }
-    input[type=datetime-local] { flex:0 0 230px; }
-    button { padding:10px 14px; border:0; background:var(--acc); color:#fff; border-radius:10px; cursor:pointer; }
-    button.secondary { background:#374151; }
-    button:disabled { opacity:.6; cursor:not-allowed; }
-    .spinner { width:16px; height:16px; border:2px solid #ddd; border-top-color: var(--acc); border-radius:50%; animation:spin .8s linear infinite; display:inline-block; vertical-align:middle; margin-left:8px; }
+    #log { border: 1px solid var(--bd); border-radius: 10px; padding: 12px; min-height: 260px; max-height: 60vh; overflow-y: auto; background: #fff; }
+    .msg { display: flex; gap: 8px; margin: 8px 0; align-items: flex-start; }
+    .msg .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--bd); color: var(--mut); }
+    .msg .bubble { padding: 10px 12px; border: 1px solid var(--bd); border-radius: 12px; white-space: pre-wrap; }
+    .me .bubble { border-color: #d1fae5; background: #ecfdf5; }
+    .bot .bubble { border-color: #e5e7eb; background: #f9fafb; }
+    form { display: flex; gap: 8px; margin-top: 12px; }
+    input[type=text] { flex: 1; padding: 12px; border: 1px solid var(--bd); border-radius: 10px; }
+    button { padding: 12px 16px; border: 0; background: var(--acc); color: #fff; border-radius: 10px; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .row { display:flex; gap:12px; align-items:center; margin:10px 0 0; color:var(--mut); font-size:14px; }
+    .toolbar { display:flex; gap:8px; margin:12px 0; }
+    .spinner { width: 16px; height: 16px; border: 2px solid #ddd; border-top-color: var(--acc); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; vertical-align: middle; margin-left: 8px; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
-    .mono { font:14px/1.4 monospace; white-space:pre-wrap; }
-    .flex { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    .tiny { color:#6b7280; font-size:13px; }
   </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🔥 День 11 — Чат + Напоминания (MCP)</h1>
-  <p class="hint">MCP сервер: <code id="mcp-url">используется значение с сервера</code></p>
+  <h1>🔥 День 12 — Комментарии MCP-пайплайн</h1>
+  <p class="hint">Переключатель ниже управляет только режимом чата. Пайплайн запускается отдельной кнопкой.</p>
 
-  <div class="grid">
-    <!-- Чат -->
-    <section>
-      <h2>Чат</h2>
-      <div class="row">
-        <label><input type="radio" name="mode" value="plain" checked> Обычный чат</label>
-        <label><input type="radio" name="mode" value="mcp"> Чат через MCP</label>
-      </div>
-      <div id="log" aria-live="polite"></div>
-      <form id="form-chat" autocomplete="off">
-        <input id="msg" type="text" placeholder="Введите сообщение и нажмите Enter…" />
-        <button id="send" type="submit">Отправить</button>
-      </form>
-    </section>
-
-    <!-- Напоминания -->
-    <section>
-      <h2>Напоминания</h2>
-
-      <!-- Добавить -->
-      <form id="form-rem" class="flex">
-        <input id="rem-text" type="text" placeholder="Что напомнить?" required />
-        <input id="rem-when" type="datetime-local" required />
-        <button id="btn-add" type="submit">Добавить</button>
-        <button id="btn-summary" type="button" class="secondary">Показать сводку (60 мин)</button>
-        <button id="btn-list" type="button" class="secondary">Показать список</button>
-      </form>
-
-      <!-- Done -->
-      <div class="flex tiny">
-        <span>Отметить выполненным (id):</span>
-        <input id="done-id" type="text" placeholder="id напоминания" style="flex:0 0 260px;">
-        <button id="btn-done" type="button" class="secondary">Готово</button>
-      </div>
-
-      <!-- Вывод -->
-      <div id="rem-log" class="mono" style="margin-top:10px;"></div>
-
-      <!-- Авто-сводка -->
-      <div style="margin-top:14px;">
-        <div style="font-weight:600; margin-bottom:6px;">Последняя авто-сводка:</div>
-        <div id="auto-summary" class="mono" style="color:#374151;">(пока нет)</div>
-      </div>
-    </section>
+  <div class="row">
+    <label><input type="radio" name="mode" value="plain" checked> Обычный чат</label>
+    <label><input type="radio" name="mode" value="mcp"> Чат через MCP</label>
   </div>
+
+  <div class="toolbar">
+    <button id="btn-run">Собрать дайджест следующего дня</button>
+    <span id="run-status" class="hint"></span>
+  </div>
+
+  <div id="log" aria-live="polite"></div>
+
+  <form id="form" autocomplete="off">
+    <input id="msg" type="text" placeholder="Введите сообщение и нажмите Enter…" />
+    <button id="send" type="submit">Отправить</button>
+  </form>
 </div>
 
 <script>
-  // ===== Чат =====
   const $log  = document.getElementById('log');
-  const $formChat = document.getElementById('form-chat');
+  const $form = document.getElementById('form');
   const $msg  = document.getElementById('msg');
   const $send = document.getElementById('send');
+  const $btnRun = document.getElementById('btn-run');
+  const $runStatus = document.getElementById('run-status');
 
   function add(role, text) {
     const row = document.createElement('div');
@@ -106,119 +69,65 @@
     $log.appendChild(row);
     $log.scrollTop = $log.scrollHeight;
   }
+
   function currentMode() {
     return document.querySelector('input[name="mode"]:checked').value;
   }
+
   async function sendMessage(text) {
     add('user', text);
     $send.disabled = true;
     const spinner = document.createElement('span'); spinner.className = 'spinner'; $send.appendChild(spinner);
     try {
       const endpoint = currentMode() === 'mcp' ? '/chat_mcp' : '/chat';
-      const res = await fetch(endpoint, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ message: text }) });
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text })
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || ('HTTP ' + res.status));
       add('assistant', data?.reply || '(пусто)');
     } catch (e) {
       add('assistant', 'Ошибка: ' + (e?.message || e));
-    } finally { $send.disabled = false; spinner.remove(); $msg.focus(); }
+    } finally {
+      $send.disabled = false;
+      spinner.remove();
+      $msg.focus();
+    }
   }
-  $formChat.addEventListener('submit', (e) => {
+
+  $form.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = $msg.value.trim();
     if (!text) return;
-    $msg.value = ''; sendMessage(text);
+    $msg.value = '';
+    sendMessage(text);
   });
+
   $msg.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $formChat.requestSubmit(); }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      $form.requestSubmit();
+    }
   });
 
-  // ===== Напоминания =====
-  const $formRem = document.getElementById('form-rem');
-  const $text = document.getElementById('rem-text');
-  const $when = document.getElementById('rem-when');
-  const $add  = document.getElementById('btn-add');
-  const $sum  = document.getElementById('btn-summary');
-  const $list = document.getElementById('btn-list');
-  const $done = document.getElementById('btn-done');
-  const $doneId = document.getElementById('done-id');
-  const $remLog = document.getElementById('rem-log');
-  const $auto = document.getElementById('auto-summary');
-
-  function toISOLocal(dtLocalValue) {
-    const d = new Date(dtLocalValue);
-    if (isNaN(d.getTime())) return null;
-    return d.toISOString();
-  }
-
-  // add
-  $formRem.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const iso = toISOLocal($when.value);
-    if (!iso) { $remLog.textContent = 'Неверная дата/время'; return; }
-    $add.disabled = true;
+  // запуск пайплайна
+  $btnRun.addEventListener('click', async () => {
+    $btnRun.disabled = true;
+    $runStatus.textContent = 'Запускаю…';
     try {
-      const res = await fetch('/reminders/add', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ text: $text.value.trim(), at: iso })
-      });
+      const res = await fetch('/pipeline/comments/run-next', { method: 'POST' });
       const data = await res.json();
-      $remLog.textContent = data?.reply || '(пусто)';
-      $text.value=''; $when.value='';
+      add('assistant', data?.reply || '(пусто)');
+      $runStatus.textContent = '';
     } catch (e) {
-      $remLog.textContent = 'Ошибка: ' + (e?.message || e);
-    } finally { $add.disabled = false; }
+      $runStatus.textContent = 'Ошибка запуска';
+      add('assistant', 'Ошибка: ' + (e?.message || e));
+    } finally {
+      $btnRun.disabled = false;
+    }
   });
-
-  // summary (60 мин)
-  $sum.addEventListener('click', async () => {
-    $sum.disabled = true;
-    try {
-      const res = await fetch('/reminders/summary?window=60');
-      const data = await res.json();
-      $remLog.textContent = data?.reply || '(пусто)';
-    } catch (e) {
-      $remLog.textContent = 'Ошибка: ' + (e?.message || e);
-    } finally { $sum.disabled = false; }
-  });
-
-  // list (невыполненные)
-  $list.addEventListener('click', async () => {
-    $list.disabled = true;
-    try {
-      const res = await fetch('/reminders/list?done=false');
-      const data = await res.json();
-      $remLog.textContent = data?.reply || '(пусто)';
-    } catch (e) {
-      $remLog.textContent = 'Ошибка: ' + (e?.message || e);
-    } finally { $list.disabled = false; }
-  });
-
-  // done(id)
-  $done.addEventListener('click', async () => {
-    const id = $doneId.value.trim();
-    if (!id) { $remLog.textContent = 'Укажи id'; return; }
-    $done.disabled = true;
-    try {
-      const res = await fetch('/reminders/done?id=' + encodeURIComponent(id));
-      const data = await res.json();
-      $remLog.textContent = data?.reply || '(пусто)';
-      $doneId.value = '';
-    } catch (e) {
-      $remLog.textContent = 'Ошибка: ' + (e?.message || e);
-    } finally { $done.disabled = false; }
-  });
-
-  // авто-сводка (раз в минуту читает последнюю)
-  async function refreshAutoSummary() {
-    try {
-      const r = await fetch('/reminders/last');
-      const d = await r.json();
-      $auto.textContent = d?.reply || '(пусто)';
-    } catch { $auto.textContent = 'Недоступно'; }
-  }
-  refreshAutoSummary();
-  setInterval(refreshAutoSummary, 15_000);
 </script>
 </body>
 </html>

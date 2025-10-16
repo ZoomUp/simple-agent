@@ -2,6 +2,7 @@ package com.example.agent
 
 import kotlinx.serialization.Serializable
 
+
 @Serializable
 data class MessageContent(
     val type: String = "input_text",
@@ -39,6 +40,3 @@ data class ChatResponse(val reply: String)
 
 @Serializable
 data class ErrorResponse(val error: String)
-
-@Serializable
-data class AddReminderRequest(val text: String, val at: String)

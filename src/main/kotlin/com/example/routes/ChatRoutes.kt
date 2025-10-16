@@ -1,54 +1,52 @@
 package com.example.routes
 
-import com.example.agent.ChatRequest
-import com.example.agent.ChatResponse
-import com.example.agent.ErrorResponse
-import com.example.agent.MessageContent
-import com.example.agent.OpenAiClient
-import com.example.agent.ResponseMessage
-import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.call
-import io.ktor.server.request.receive
-import io.ktor.server.response.respond
-import io.ktor.server.routing.Route
-import io.ktor.server.routing.post
-import org.slf4j.LoggerFactory
+import com.example.agent.*
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
 
 fun Route.chatRoutes(openAiClient: OpenAiClient) {
-    val logger = LoggerFactory.getLogger("ChatRoutes")
 
     post("/chat") {
-        val request = call.receive<ChatRequest>()
-        val message = request.message.trim()
-        if (message.isEmpty()) {
-            logger.warn("Received empty message")
+        val req = call.receive<ChatRequest>()
+        val msg = req.message.trim()
+        if (msg.isEmpty()) {
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("Message must not be blank."))
             return@post
         }
+        val messages = listOf(
+            ResponseMessage("system", listOf(MessageContent(text = "Отвечай кратко и по делу."))),
+            ResponseMessage("user", listOf(MessageContent(text = msg)))
+        )
+        val reply = openAiClient.generateReply(messages).ifBlank { "Извини, не удалось ответить." }
+        call.respond(ChatResponse(reply = reply))
+    }
 
-        logger.info("Incoming message: {}", message)
+    post("/chat_mcp") {
+        val req = call.receive<ChatRequest>()
+        val msg = req.message.trim().ifBlank { "Скажи, какие есть новые дни и как собрать дайджест." }
+
+        val system = """
+            Ты ассистент. Когда уместно — используй MCP-инструменты:
+            - comments.list_unprocessed
+            - comments.read_day
+            Возвращай кратко и по делу; для действий вызывай инструменты.
+        """.trimIndent()
 
         val messages = listOf(
-            ResponseMessage(
-                role = "system",
-                content = listOf(
-                    MessageContent(
-                        text = "Ты дружелюбный помощник. Отвечай пользователю на русском языке, если это уместно."
-                    )
-                )
-            ),
-            ResponseMessage(
-                role = "user",
-                content = listOf(MessageContent(text = message))
-            )
+            ResponseMessage("system", listOf(MessageContent(text = system))),
+            ResponseMessage("user", listOf(MessageContent(text = msg)))
         )
 
-        val reply = openAiClient.generateReply(messages).ifBlank {
-            logger.warn("Received blank reply from model")
-            "Извини, я не смог сформировать ответ."
-        }
+        val reply = openAiClient.generateReplyViaMcp(
+            messages = messages,
+            mcpServerUrl = System.getenv("MCP_SERVER_URL") ?: "https://decisive-jade-peafowl.fastmcp.app/mcp",
+            mcpLabel = "comments",
+            allowedTools = listOf("comments.list_unprocessed","comments.read_day")
+        ).ifBlank { "Не удалось получить ответ." }
 
-        logger.info("Final reply: {}", reply)
         call.respond(ChatResponse(reply = reply))
     }
 }

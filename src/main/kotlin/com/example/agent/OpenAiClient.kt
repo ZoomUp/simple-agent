@@ -4,16 +4,8 @@ import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.*
 import org.slf4j.LoggerFactory
 
 private const val RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -28,50 +20,72 @@ class OpenAiClient(
 
     suspend fun generateReply(messages: List<ResponseMessage>): String {
         val requestBody = FirstResponseRequest(model = model, input = messages)
-
         logger.info("Sending chat request to OpenAI with {} messages", messages.size)
-
         val responseText = httpClient.post(RESPONSES_URL) {
             contentType(ContentType.Application.Json)
             headers { append(HttpHeaders.Authorization, "Bearer $apiKey") }
             setBody(requestBody)
         }.bodyAsText()
-
         logger.debug("Chat response raw payload: {}", responseText)
         return parseResponse(responseText)
     }
 
-    /** Чат с подключённым MCP-сервером (инструмент вызывается «через чат»). */
     suspend fun generateReplyViaMcp(
         messages: List<ResponseMessage>,
         mcpServerUrl: String,
-        mcpLabel: String = "tasks",
-        allowedTools: List<String> = listOf("tasks.count_open")
+        mcpLabel: String,
+        allowedTools: List<String>
     ): String {
-        val requestBody = FirstResponseRequest(
+        val req = FirstResponseRequest(
             model = model,
             input = messages,
             tools = listOf(
                 McpTool(
                     server_label = mcpLabel,
-                    server_url = mcpServerUrl,          // https://164.90.210.68.sslip.io/mcp
-                    allowed_tools = allowedTools,        // ["tasks.count_open"] ок, можно и null
+                    server_url = mcpServerUrl,   // тут даём рабочий SSE-URL или базовый URL из env
+                    allowed_tools = allowedTools,
                     require_approval = "never",
-                    headers = null                       // ← ВАЖНО: убрать кастомные заголовки
+                    headers = null               // если MCP приватный: mapOf("Authorization" to "Bearer $TOKEN")
                 )
             )
         )
 
-        logger.info("Sending chat+MCP request to OpenAI with {} messages via {}", messages.size, mcpServerUrl)
+        val r1 = callOnce(req)
+        if (r1.second == null) return r1.first
 
-        val responseText = httpClient.post(RESPONSES_URL) {
-            contentType(ContentType.Application.Json)
-            headers { append(HttpHeaders.Authorization, "Bearer $apiKey") }
-            setBody(requestBody)
-        }.bodyAsText()
+        logger.warn("MCP 424 caught — retrying once after short backoff…")
+        delay(300)
 
-        logger.debug("Chat+MCP raw payload: {}", responseText)
-        return parseResponse(responseText)
+        val r2 = callOnce(req)
+        if (r2.second == null) return r2.first
+
+        logger.error("Retry after 424 failed: {}", r2.second?.message)
+        return "Не удалось связаться с MCP-инструментами (ошибка соединения). Попробуйте ещё раз."
+    }
+
+    /** Разовый вызов OpenAI Responses. Возвращает Pair<текст, ошибка> */
+    private suspend fun callOnce(body: FirstResponseRequest): Pair<String, Throwable?> {
+        return try {
+            val responseText = httpClient.post(RESPONSES_URL) {
+                contentType(ContentType.Application.Json)
+                headers { append(HttpHeaders.Authorization, "Bearer $apiKey") }
+                setBody(body)
+            }.bodyAsText()
+            logger.debug("Chat+MCP raw payload: {}", responseText)
+
+            // безопасная обработка error == null
+            val rootEl = json.parseToJsonElement(responseText)
+            val root = rootEl.jsonObject
+            val errEl = root["error"]
+            if (errEl != null && errEl !is JsonNull) {
+                val msg = errEl.jsonObject["message"]?.jsonPrimitive?.content ?: "unknown"
+                return "" to RuntimeException(msg)
+            }
+
+            parseResponse(responseText) to null
+        } catch (t: Throwable) {
+            "" to t
+        }
     }
 
     private fun parseResponse(raw: String): String {
@@ -90,33 +104,24 @@ class OpenAiClient(
 
     private fun collectTextFromOutput(element: JsonElement, texts: MutableList<String>) {
         val obj = element.jsonObject
-        val type = obj["type"]?.jsonPrimitive?.content ?: ""
-        when (type) {
-            "message", "response.message" -> {
-                val contentArray = obj["content"]?.jsonArray ?: return
-                for (contentElement in contentArray) {
-                    val contentObj = contentElement.jsonObject
-                    val contentType = contentObj["type"]?.jsonPrimitive?.content ?: ""
-                    if (contentType == "output_text" || contentType == "text") {
-                        contentObj["text"]?.jsonPrimitive?.contentOrNull()?.let { texts.add(it) }
-                    }
-                }
-            }
-            else -> {
-                val contentArray = obj["content"]?.jsonArray ?: return
-                for (contentElement in contentArray) {
-                    val contentObj = contentElement.jsonObject
-                    val contentType = contentObj["type"]?.jsonPrimitive?.content ?: ""
-                    if (contentType == "output_text" || contentType == "text") {
-                        contentObj["text"]?.jsonPrimitive?.contentOrNull()?.let { texts.add(it) }
-                    }
-                }
+        val contentArray = obj["content"]?.jsonArray ?: return
+        for (contentElement in contentArray) {
+            val contentObj = contentElement.jsonObject
+            if (contentObj["type"]?.jsonPrimitive?.content in listOf("output_text", "text")) {
+                contentObj["text"]?.jsonPrimitive?.contentOrNull()?.let { texts.add(it) }
             }
         }
     }
 }
 
-private fun JsonPrimitive?.contentOrNull(): String? = this?.let { primitive ->
-    if (primitive.isString || primitive.booleanOrNull != null || primitive.longOrNull != null || primitive.doubleOrNull != null)
-        primitive.content else null
-}
+/** Маленький хелпер, которого не хватало. */
+private fun JsonPrimitive?.contentOrNull(): String? =
+    this?.let { p ->
+        when {
+            p.isString -> p.content
+            p.booleanOrNull != null -> p.booleanOrNull.toString()
+            p.longOrNull != null -> p.longOrNull.toString()
+            p.doubleOrNull != null -> p.doubleOrNull.toString()
+            else -> null
+        }
+    }
